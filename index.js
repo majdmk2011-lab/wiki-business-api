@@ -672,7 +672,7 @@ export default {
         const result = await db().query(
           `WITH base AS (
              SELECT je.id AS entry_id, je.entry_number, je.entry_type, je.description, je.effective_at, je.status, jl.line_no, jl.currency_code,
-                    COALESCE(jl.memo, je.description) AS line_description,
+                    COALESCE(NULLIF(je.description,''), jl.memo) AS line_description,
                     CASE WHEN jl.party_effect='LAH' THEN CASE WHEN jl.credit_amount>0 THEN jl.party_amount ELSE -jl.party_amount END ELSE 0 END AS lah_delta,
                     CASE WHEN jl.party_effect='ALAYH' THEN CASE WHEN jl.debit_amount>0 THEN jl.party_amount ELSE -jl.party_amount END ELSE 0 END AS alayh_delta
              FROM journal_lines jl JOIN journal_entries je ON je.id=jl.entry_id
