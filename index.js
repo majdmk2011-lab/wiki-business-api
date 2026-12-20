@@ -95,7 +95,7 @@ export default {
       if (origin && !headers["Access-Control-Allow-Origin"]) return json({ error: "origin_not_allowed" }, 403);
 
       if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
-        return new Response(APP_HTML, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+        return new Response(APP_HTML, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...headers } });
       }
 
       if (request.method === "GET" && url.pathname === "/health") {
