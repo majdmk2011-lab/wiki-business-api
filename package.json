@@ -1,10 +1,10 @@
 {
   "name": "wiki-business-api",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild index.js --bundle --platform=node --format=esm --target=node24 --outfile=dist/index.mjs"
+    "build": "esbuild index.js --bundle --platform=node --format=esm --target=node24 --banner:js=\"import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);\" --outfile=dist/index.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
