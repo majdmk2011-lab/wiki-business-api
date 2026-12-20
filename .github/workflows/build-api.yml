@@ -1,5 +1,5 @@
 name: Build Wiki Business API
-# Rebuild and deploy when API or browser access policy changes.
+# Rebuild and deploy when API, diagnostics, or browser access policy changes.
 
 on:
   workflow_dispatch:
