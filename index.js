@@ -291,7 +291,7 @@ export default {
         const amount=String(body?.amount??"").trim();
         const description=String(body?.description||"").trim();
         const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-        if(!uuid.test(cashboxId)||!["SALARIES","RENT","ELECTRICITY","INTERNET","TRANSPORT","HOSPITALITY","OTHER"].includes(category)||! /^[A-Z]{3,8}$/.test(currencyCode)||! /^(?:0|[1-9]\d{0,14})(?:\\.\d{1,6})?$/.test(amount)||!(Number(amount)>0)||!description||description.length>500)return json({error:"invalid_expense_data"},400,headers);
+        if(!uuid.test(cashboxId)||!["SALARIES","RENT","ELECTRICITY","INTERNET","TRANSPORT","HOSPITALITY","OTHER"].includes(category)||! /^[A-Z]{3,8}$/.test(currencyCode)||! /^(?:0|[1-9]\d{0,14})(?:\.\d{1,6})?$/.test(amount)||!(Number(amount)>0)||!description||description.length>500)return json({error:"invalid_expense_data"},400,headers);
         const valid=await db().query("SELECT c.minor_units FROM accounts a JOIN account_currencies ac ON ac.account_id=a.id AND ac.currency_code=$2 JOIN currencies c ON c.code=ac.currency_code AND c.is_active=true WHERE a.id=$1 AND a.account_type='CASHBOX' AND a.is_active=true",[cashboxId,currencyCode]);
         if(!valid.rowCount)return json({error:"cashbox_or_currency_not_available"},400,headers);
         if((amount.split(".")[1]||"").length>valid.rows[0].minor_units)return json({error:"invalid_amount_precision"},400,headers);
