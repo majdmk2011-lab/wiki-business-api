@@ -246,6 +246,85 @@ export default {
       const user = await authenticate(request);
       if (!user) return json({ error: "unauthorized" }, 401, headers);
 
+
+      if (request.method === "GET" && url.pathname === "/users") {
+        if(user.role!=="MANAGER")return json({error:"forbidden"},403,headers);
+        const result=await db().query("SELECT id,username,display_name,role,is_active,created_at,updated_at FROM app_users ORDER BY created_at,username");
+        return json({data:result.rows},200,headers);
+      }
+
+      if (request.method === "POST" && url.pathname === "/users") {
+        if(user.role!=="MANAGER")return json({error:"forbidden"},403,headers);
+        const body=await readBody(request),username=String(body?.username||"").trim().toLowerCase(),displayName=String(body?.display_name||"").trim(),role=String(body?.role||"EMPLOYEE").toUpperCase(),password=String(body?.password||"");
+        if(!/^[a-z0-9._-]{3,50}$/.test(username)||!displayName||displayName.length>100||!["MANAGER","EMPLOYEE"].includes(role)||password.length<10||password.length>200)return json({error:"invalid_user_data",message:"تحقق من اسم المستخدم والاسم والدور. كلمة المرور يجب ألا تقل عن 10 أحرف."},400,headers);
+        const hash=await bcrypt.hash(password,12),client=await db().connect();
+        try{
+          await client.query("BEGIN");
+          const created=await client.query("INSERT INTO app_users(username,password_hash,display_name,role) VALUES($1,$2,$3,$4) RETURNING id,username,display_name,role,is_active,created_at,updated_at",[username,hash,displayName,role]);
+          const u=created.rows[0];
+          await client.query("INSERT INTO audit_log(actor_user_id,entity_type,entity_id,action,after_data) VALUES($1,'APP_USER',$2,'USER_CREATED',$3::jsonb)",[user.id,u.id,JSON.stringify({username:u.username,display_name:u.display_name,role:u.role,is_active:u.is_active})]);
+          await client.query("COMMIT");
+          return json({data:u},201,headers);
+        }catch(error){try{await client.query("ROLLBACK")}catch{}if(error?.code==="23505")return json({error:"username_exists",message:"اسم المستخدم مستخدم مسبقاً."},409,headers);throw error}finally{client.release()}
+      }
+
+      const userPasswordMatch=url.pathname.match(/^\/users\/([0-9a-f-]{36})\/password$/i);
+      if(request.method==="POST"&&userPasswordMatch){
+        if(user.role!=="MANAGER")return json({error:"forbidden"},403,headers);
+        const targetId=userPasswordMatch[1],body=await readBody(request),password=String(body?.new_password||"");
+        if(password.length<10||password.length>200)return json({error:"invalid_password",message:"كلمة المرور يجب أن تكون بين 10 و200 حرف."},400,headers);
+        const hash=await bcrypt.hash(password,12),client=await db().connect();
+        try{
+          await client.query("BEGIN");
+          const target=await client.query("SELECT id,username,display_name FROM app_users WHERE id=$1 FOR UPDATE",[targetId]);
+          if(!target.rowCount){await client.query("ROLLBACK");return json({error:"user_not_found"},404,headers)}
+          await client.query("UPDATE app_users SET password_hash=$1,updated_at=now() WHERE id=$2",[hash,targetId]);
+          await client.query("INSERT INTO audit_log(actor_user_id,entity_type,entity_id,action,reason,before_data,after_data) VALUES($1,'APP_USER',$2,'PASSWORD_RESET_BY_MANAGER','إعادة تعيين كلمة المرور من المدير',$3::jsonb,$4::jsonb)",[user.id,targetId,JSON.stringify({username:target.rows[0].username}),JSON.stringify({password_changed:true})]);
+          await client.query("COMMIT");
+          return json({data:{user_id:targetId,password_updated:true,reauthentication_required:targetId===user.id}},200,headers);
+        }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
+      }
+
+      const userMatch=url.pathname.match(/^\/users\/([0-9a-f-]{36})$/i);
+      if(request.method==="PATCH"&&userMatch){
+        if(user.role!=="MANAGER")return json({error:"forbidden"},403,headers);
+        const targetId=userMatch[1],body=await readBody(request);
+        if(!body||typeof body!=="object"||Array.isArray(body)||!Object.keys(body).length||Object.keys(body).some(k=>!["display_name","role","is_active"].includes(k)))return json({error:"invalid_user_update"},400,headers);
+        const displayName=body.display_name===undefined?undefined:String(body.display_name).trim(),role=body.role===undefined?undefined:String(body.role).toUpperCase(),active=body.is_active;
+        if((displayName!==undefined&&(!displayName||displayName.length>100))||(role!==undefined&&!["MANAGER","EMPLOYEE"].includes(role))||(active!==undefined&&typeof active!=="boolean"))return json({error:"invalid_user_update"},400,headers);
+        if(targetId===user.id&&(active===false||role==="EMPLOYEE"))return json({error:"cannot_disable_self",message:"لا يمكنك إيقاف حسابك أو تحويل حسابك الحالي إلى موظف."},400,headers);
+        const client=await db().connect();
+        try{
+          await client.query("BEGIN");
+          const before=await client.query("SELECT id,username,display_name,role,is_active FROM app_users WHERE id=$1 FOR UPDATE",[targetId]);
+          if(!before.rowCount){await client.query("ROLLBACK");return json({error:"user_not_found"},404,headers)}
+          const old=before.rows[0],newRole=role??old.role,newActive=active??old.is_active;
+          if(old.role==="MANAGER"&&old.is_active&&!(newRole==="MANAGER"&&newActive)){
+            const managers=await client.query("SELECT count(*)::int AS n FROM app_users WHERE role='MANAGER' AND is_active=true");
+            if(managers.rows[0].n<=1){await client.query("ROLLBACK");return json({error:"last_active_manager",message:"لا يمكن إيقاف أو تخفيض صلاحية آخر مدير نشط."},409,headers)}
+          }
+          const updated=await client.query("UPDATE app_users SET display_name=$1,role=$2,is_active=$3,updated_at=now() WHERE id=$4 RETURNING id,username,display_name,role,is_active,created_at,updated_at",[displayName??old.display_name,newRole,newActive,targetId]);
+          await client.query("INSERT INTO audit_log(actor_user_id,entity_type,entity_id,action,before_data,after_data) VALUES($1,'APP_USER',$2,'USER_UPDATED',$3::jsonb,$4::jsonb)",[user.id,targetId,JSON.stringify(old),JSON.stringify(updated.rows[0])]);
+          await client.query("COMMIT");
+          return json({data:updated.rows[0]},200,headers);
+        }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
+      }
+
+      if(request.method==="POST"&&url.pathname==="/me/password"){
+        const body=await readBody(request),currentPassword=String(body?.current_password||""),newPassword=String(body?.new_password||"");
+        if(!currentPassword||newPassword.length<10||newPassword.length>200)return json({error:"invalid_password",message:"كلمة المرور الجديدة يجب ألا تقل عن 10 أحرف."},400,headers);
+        const current=await db().query("SELECT password_hash FROM app_users WHERE id=$1 AND is_active=true",[user.id]);
+        if(!current.rowCount||!await bcrypt.compare(currentPassword,current.rows[0].password_hash))return json({error:"current_password_incorrect",message:"كلمة المرور الحالية غير صحيحة."},400,headers);
+        const hash=await bcrypt.hash(newPassword,12),client=await db().connect();
+        try{
+          await client.query("BEGIN");
+          await client.query("UPDATE app_users SET password_hash=$1,updated_at=now() WHERE id=$2",[hash,user.id]);
+          await client.query("INSERT INTO audit_log(actor_user_id,entity_type,entity_id,action,reason,before_data,after_data) VALUES($1,'APP_USER',$2,'PASSWORD_CHANGED_BY_USER','تغيير كلمة المرور من صاحب الحساب',$3::jsonb,$4::jsonb)",[user.id,user.id,JSON.stringify({password_changed:false}),JSON.stringify({password_changed:true})]);
+          await client.query("COMMIT");
+          return json({data:{password_updated:true,reauthentication_required:true}},200,headers);
+        }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
+      }
+
       if (request.method === "GET" && url.pathname === "/branches") {
         const result = await db().query("SELECT * FROM branches ORDER BY id");
         return json({ data: result.rows }, 200, headers);
