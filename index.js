@@ -482,12 +482,15 @@ export default {
         if (!cash.rowCount) return json({error:"cashbox_or_currency_not_available"},400,headers);
         if (!currency.rowCount || (amount.split(".")[1]||"").length>currency.rows[0].minor_units) return json({error:"invalid_amount_precision"},400,headers);
         try {
-          const fn = cashOperationMatch[1]==="deposit" ? "record_cash_party_deposit" : "record_cash_party_withdrawal";
-          const entry = await db().query("SELECT public."+fn+"($1::uuid,$2::uuid,$3::uuid,$4::numeric,$5::text,$6::text) AS entry_id",[user.id,partyId,cashboxId,amount,currencyCode,description]);
-          const number = await db().query("SELECT entry_number FROM journal_entries WHERE id=$1",[entry.rows[0].entry_id]);
-          return json({data:{entry_id:entry.rows[0].entry_id,entry_number:number.rows[0]?.entry_number,operation_type:cashOperationMatch[1].toUpperCase()}},201,headers);
+          const response=await withIdempotency(request,user,async client=>{
+            const fn=cashOperationMatch[1]==="deposit"?"record_cash_party_deposit":"record_cash_party_withdrawal";
+            const entry=await client.query("SELECT public."+fn+"($1::uuid,$2::uuid,$3::uuid,$4::numeric,$5::text,$6::text) AS entry_id",[user.id,partyId,cashboxId,amount,currencyCode,description]);
+            const number=await client.query("SELECT entry_number FROM journal_entries WHERE id=$1",[entry.rows[0].entry_id]);
+            return {body:{data:{entry_id:entry.rows[0].entry_id,entry_number:number.rows[0]?.entry_number,operation_type:cashOperationMatch[1].toUpperCase()}},status:201};
+          },headers);
+          return response;
         } catch (error) {
-          if (error?.code==="P0001" || error?.code==="23514" || error?.code==="23503" || error?.code==="22P02") return json({error:"operation_rejected",message:"لم تُقبل العملية. تحقق من الحساب والعملة والمبلغ ثم حاول مجدداً."},400,headers);
+          if (["P0001","23514","23503","22P02"].includes(error?.code)) return json({error:"operation_rejected",message:String(error?.message||"لم تُقبل العملية. تحقق من الرصيد المتاح والحساب والعملة والمبلغ.").slice(0,240)},400,headers);
           throw error;
         }
       }
@@ -505,11 +508,14 @@ export default {
         if(!valid.rowCount)return json({error:"cashbox_or_currency_not_available"},400,headers);
         if((amount.split(".")[1]||"").length>valid.rows[0].minor_units)return json({error:"invalid_amount_precision"},400,headers);
         try{
-          const entry=await db().query("SELECT public.record_cash_expense($1::uuid,$2::uuid,$3::text,$4::numeric,$5::text,$6::text) AS entry_id",[user.id,cashboxId,category,amount,currencyCode,description]);
-          const number=await db().query("SELECT entry_number FROM journal_entries WHERE id=$1",[entry.rows[0].entry_id]);
-          return json({data:{entry_id:entry.rows[0].entry_id,entry_number:number.rows[0]?.entry_number}},201,headers);
+          const response=await withIdempotency(request,user,async client=>{
+            const entry=await client.query("SELECT public.record_cash_expense($1::uuid,$2::uuid,$3::text,$4::numeric,$5::text,$6::text) AS entry_id",[user.id,cashboxId,category,amount,currencyCode,description]);
+            const number=await client.query("SELECT entry_number FROM journal_entries WHERE id=$1",[entry.rows[0].entry_id]);
+            return {body:{data:{entry_id:entry.rows[0].entry_id,entry_number:number.rows[0]?.entry_number}},status:201};
+          },headers);
+          return response;
         }catch(error){
-          if(["P0001","23514","23503","22P02"].includes(error?.code))return json({error:"expense_rejected",message:"لم يُقبل المصروف. تحقق من الصندوق والعملة والمبلغ."},400,headers);
+          if(["P0001","23514","23503","22P02"].includes(error?.code))return json({error:"expense_rejected",message:String(error?.message||"لم يُقبل المصروف. تحقق من رصيد الصندوق والعملة والمبلغ.").slice(0,240)},400,headers);
           throw error;
         }
       }
@@ -660,16 +666,14 @@ export default {
             return json({error:"remittance_account_or_currency_unavailable"},400,headers);
           if((fromAmount.split(".")[1]||"").length>sender.minor_units || (toAmount.split(".")[1]||"").length>broker.minor_units)
             return json({error:"invalid_amount_precision"},400,headers);
-          const result=await db().query(
-            "SELECT public.record_broker_remittance($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS entry_id",
-            [user.id,body.sender_id,body.broker_id,fromAmount,fromCurrency,toAmount,toCurrency,fromRate,toRate,description]
-          );
-          const details=await db().query(
-            "SELECT je.entry_number,o.details FROM journal_entries je JOIN operations o ON o.journal_entry_id=je.id WHERE je.id=$1",
-            [result.rows[0].entry_id]
-          );
-          let metadata={};try{metadata=JSON.parse(details.rows[0]?.details||"{}")}catch{}
-          return json({data:{entry_id:result.rows[0].entry_id,entry_number:details.rows[0]?.entry_number,profit_usd:metadata.profit_usd??null}},201,headers);
+          const response=await withIdempotency(request,user,async client=>{
+            const result=await client.query("SELECT public.record_broker_remittance($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS entry_id",
+              [user.id,body.sender_id,body.broker_id,fromAmount,fromCurrency,toAmount,toCurrency,fromRate,toRate,description]);
+            const details=await client.query("SELECT je.entry_number,o.details FROM journal_entries je JOIN operations o ON o.journal_entry_id=je.id WHERE je.id=$1",[result.rows[0].entry_id]);
+            let metadata={};try{metadata=JSON.parse(details.rows[0]?.details||"{}")}catch{}
+            return {body:{data:{entry_id:result.rows[0].entry_id,entry_number:details.rows[0]?.entry_number,profit_usd:metadata.profit_usd??null}},status:201};
+          },headers);
+          return response;
         } catch(error) {
           if(["P0001","23514","23503","22P02"].includes(error?.code))
             return json({error:"remittance_rejected",message:String(error?.message||"لم تُقبل الحوالة. تحقق من الحسابات والعملات والأسعار.").slice(0,240)},400,headers);
