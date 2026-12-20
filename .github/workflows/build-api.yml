@@ -46,7 +46,7 @@ jobs:
           node --input-type=module <<'NODE'
           const response = await fetch("https://br-tiny-fire-bizkbzz6-wikiapi2.compute.c-5.ap-southeast-1.aws.neon.tech/");
           const html = await response.text();
-          if (!response.ok || !html.includes('id="loginForm"')) throw new Error("Arabic login page unavailable");
+          if (!response.ok || !html.includes('id="form"')) throw new Error("Arabic login page unavailable");
           process.stdout.write("PASS Arabic login page (HTTP " + response.status + ")\\n");
           NODE
       - name: Smoke-test public API routes and authentication guards
