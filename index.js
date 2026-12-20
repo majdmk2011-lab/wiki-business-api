@@ -381,7 +381,7 @@ export default {
       if (request.method === "GET" && url.pathname === "/reports/cash-movement") {
         if(user.role!=="MANAGER")return json({error:"forbidden"},403,headers);
         const from=url.searchParams.get("from"),to=url.searchParams.get("to"),branchId=url.searchParams.get("branch_id"),currency=url.searchParams.get("currency")?.trim().toUpperCase()||null;
-        const validDate=v=>!v||/^\\d{4}-\\d{2}-\\d{2}$/.test(v);
+        const validDate=v=>!v||/^\d{4}-\d{2}-\d{2}$/.test(v);
         const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
         if(!validDate(from)||!validDate(to)||from&&to&&from>to)return json({error:"invalid_date_range"},400,headers);
         if(branchId&&!uuid.test(branchId))return json({error:"invalid_branch"},400,headers);
