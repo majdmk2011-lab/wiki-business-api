@@ -49,6 +49,32 @@ jobs:
           if (!response.ok || !html.includes('id="form"')) throw new Error("Arabic login page unavailable");
           process.stdout.write("PASS Arabic login page (HTTP " + response.status + ")\\n");
           NODE
+      - name: Verify browser-origin access is not rejected
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://br-tiny-fire-bizkbzz6-wikiapi2.compute.c-5.ap-southeast-1.aws.neon.tech";
+          const origin = "https://wiki-business-browser-test.example";
+          const page = await fetch(base + "/", { headers: { origin } });
+          if (page.status !== 200 || page.headers.get("access-control-allow-origin") !== origin) {
+            throw new Error("Browser page request rejected: HTTP " + page.status);
+          }
+          const preflight = await fetch(base + "/login", {
+            method: "OPTIONS",
+            headers: { origin, "access-control-request-method": "POST", "access-control-request-headers": "content-type" }
+          });
+          if (preflight.status !== 204 || preflight.headers.get("access-control-allow-origin") !== origin) {
+            throw new Error("Browser preflight rejected: HTTP " + preflight.status);
+          }
+          const login = await fetch(base + "/login", {
+            method: "POST",
+            headers: { origin, "content-type": "application/json" },
+            body: JSON.stringify({ username: "", password: "" })
+          });
+          if (login.status !== 400 || login.headers.get("access-control-allow-origin") !== origin) {
+            throw new Error("Login request rejected by browser policy: HTTP " + login.status);
+          }
+          process.stdout.write("PASS browser origin GET/OPTIONS/POST\n");
+          NODE
       - name: Smoke-test public API routes and authentication guards
         run: |
           node --input-type=module <<'NODE'
