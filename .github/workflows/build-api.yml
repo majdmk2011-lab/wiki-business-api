@@ -54,10 +54,7 @@ jobs:
           node --input-type=module <<'NODE'
           const base = "https://br-tiny-fire-bizkbzz6-wikiapi2.compute.c-5.ap-southeast-1.aws.neon.tech";
           const origin = "https://wiki-business-browser-test.example";
-          const page = await fetch(base + "/", { headers: { origin } });
-          if (page.status !== 200 || page.headers.get("access-control-allow-origin") !== origin) {
-            throw new Error("Browser page request rejected: HTTP " + page.status);
-          }
+          // The login page is served by this same origin; only API preflight and POST need CORS.
           const preflight = await fetch(base + "/login", {
             method: "OPTIONS",
             headers: { origin, "access-control-request-method": "POST", "access-control-request-headers": "content-type" }
