@@ -216,6 +216,19 @@ export default {
         }
       }
 
+      const accountCurrencyMatch = url.pathname.match(/^\/accounts\/([0-9a-f-]{36})\/currencies$/i);
+      if (request.method === "POST" && accountCurrencyMatch) {
+        const body = await readBody(request);
+        const currencyCode = String(body?.currency_code || "").trim().toUpperCase();
+        if (!/^[A-Z]{3,8}$/.test(currencyCode)) return json({ error: "invalid_currency" }, 400, headers);
+        const account = await db().query("SELECT id FROM accounts WHERE id=$1", [accountCurrencyMatch[1]]);
+        if (!account.rowCount) return json({ error: "account_not_found" }, 404, headers);
+        const currency = await db().query("SELECT code FROM currencies WHERE code=$1 AND is_active=true", [currencyCode]);
+        if (!currency.rowCount) return json({ error: "currency_not_available" }, 400, headers);
+        await db().query("INSERT INTO account_currencies (account_id,currency_code,added_by) VALUES ($1,$2,$3) ON CONFLICT (account_id,currency_code) DO NOTHING", [accountCurrencyMatch[1], currencyCode, user.id]);
+        return json({ data: { account_id: accountCurrencyMatch[1], currency_code: currencyCode } }, 201, headers);
+      }
+
       const accountDetailMatch = url.pathname.match(/^\/accounts\/([0-9a-f-]{36})$/i);
       if (request.method === "GET" && accountDetailMatch) {
         const accountResult = await db().query(
@@ -224,7 +237,7 @@ export default {
         );
         if (!accountResult.rowCount) return json({ error: "account_not_found" }, 404, headers);
         const balances = await db().query(
-          "SELECT c.code AS currency_code, COALESCE(p.lah_amount,0) AS lah_amount, COALESCE(p.alayh_amount,0) AS alayh_amount, COALESCE(p.net_amount,0) AS net_amount, COALESCE(p.net_position,'ZERO') AS net_position FROM currencies c LEFT JOIN party_account_balances p ON p.currency_code = c.code AND p.account_id = $1 WHERE c.is_active = true ORDER BY c.code",
+          "SELECT c.code AS currency_code, COALESCE(p.lah_amount,0) AS lah_amount, COALESCE(p.alayh_amount,0) AS alayh_amount, COALESCE(p.net_amount,0) AS net_amount, COALESCE(p.net_position,'ZERO') AS net_position FROM account_currencies ac JOIN currencies c ON c.code=ac.currency_code AND c.is_active=true LEFT JOIN party_account_balances p ON p.currency_code=c.code AND p.account_id=ac.account_id WHERE ac.account_id=$1 ORDER BY CASE WHEN c.code='USD' THEN 0 ELSE 1 END,c.code",
           [accountDetailMatch[1]]
         );
         return json({ data: { account: accountResult.rows[0], balances: balances.rows } }, 200, headers);
