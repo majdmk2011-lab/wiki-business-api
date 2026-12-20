@@ -94,13 +94,14 @@ jobs:
           NODE
       - name: Publish base64 deployment payload
         run: |
-          base64 -w0 wikiapi2.zip > wikiapi2.zip.b64
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+users.noreply.github.com"
+          git fetch origin main
+          git reset --hard origin/main
+          base64 -w0 wikiapi2.zip > wikiapi2.zip.b64
           git add wikiapi2.zip.b64
           git commit -m "Publish bundled Neon deployment payload"
-          git pull --rebase origin main
-          git push
+          git push origin HEAD:main
       - name: Upload deployment bundle
         uses: actions/upload-artifact@v4
         with:
