@@ -216,7 +216,7 @@ export default {
         }
       }
 
-      const accountDetailMatch = url.pathname.match(/^\\/accounts\\/([0-9a-f-]{36})$/i);
+      const accountDetailMatch = url.pathname.match(/^\/accounts\/([0-9a-f-]{36})$/i);
       if (request.method === "GET" && accountDetailMatch) {
         const accountResult = await db().query(
           "SELECT a.id, a.account_code, a.name, a.account_type, a.branch_id, b.name_ar AS branch_name, a.phone, a.notes, a.is_active, a.created_at, a.updated_at FROM accounts a LEFT JOIN branches b ON b.id = a.branch_id WHERE a.id = $1 LIMIT 1",
