@@ -36,6 +36,10 @@ jobs:
           zip -q -9 ../wikiapi2.zip index.mjs
           cd ..
           unzip -l wikiapi2.zip
+      - name: Verify deployed Neon API health
+        run: |
+          curl --fail-with-body --silent --show-error --retry 8 --retry-delay 5 --retry-connrefused \
+            https://br-tiny-fire-bizkbzz6-wikiapi2.compute.c-5.ap-southeast-1.aws.neon.tech/health
       - name: Publish base64 deployment payload
         run: |
           base64 -w0 wikiapi2.zip > wikiapi2.zip.b64
