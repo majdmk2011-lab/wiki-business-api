@@ -1,0 +1,46 @@
+name: Build Wiki Business API
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "index.js"
+      - "package.json"
+      - ".github/workflows/build-api.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Bundle API and dependencies
+        run: |
+          npm run build
+          test -s dist/index.mjs
+      - name: Package Neon function
+        run: |
+          mkdir -p package
+          cp dist/index.mjs package/index.mjs
+          cd package
+          zip -q -9 ../wikiapi2.zip index.mjs
+          cd ..
+          unzip -l wikiapi2.zip
+      - name: Upload deployment bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: wikiapi2-neon-bundle
+          path: wikiapi2.zip
+          if-no-files-found: error
+          retention-days: 7
