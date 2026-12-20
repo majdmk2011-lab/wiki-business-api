@@ -100,7 +100,7 @@ export default {
 
       if (request.method === "GET" && url.pathname === "/health") {
         await db().query("SELECT 1");
-        return json({ ok: true, service: "Wiki Business API v2", database: "connected" }, 200, headers);
+        return json({ ok: true, service: "Wiki Business API v2", database: "connected", auth_configured: Boolean(process.env.JWT_SECRET) }, 200, headers);
       }
 
       if (request.method === "POST" && url.pathname === "/login") {
