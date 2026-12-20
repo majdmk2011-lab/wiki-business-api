@@ -1,4 +1,5 @@
 name: Build Wiki Business API
+# Rebuild when the Arabic web interface changes.
 
 on:
   workflow_dispatch:
