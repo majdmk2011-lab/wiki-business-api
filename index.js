@@ -5,7 +5,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const { Pool } = pg;
 let pool;
 const attempts = new Map();
-const encoder = new TextEncoder();
+const encoder = new TextEncoder(); // Wiki Business API browser access verification build
 
 function db() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not configured");
