@@ -204,8 +204,8 @@ export default {
         }
         try {
           const result = await db().query(
-            "UPDATE accounts SET account_code=COALESCE($1,account_code), name=COALESCE($2,name), account_type=COALESCE($3,account_type), branch_id=CASE WHEN $4::boolean THEN $5::uuid ELSE branch_id END, phone=CASE WHEN $6::boolean THEN $7::varchar ELSE phone END, notes=CASE WHEN $8::boolean THEN $9::text ELSE notes END, is_active=COALESCE($10,is_active), updated_by=$11, updated_at=now() WHERE id=$12 RETURNING id, account_code, name, account_type, branch_id, phone, notes, is_active, created_at",
-            [accountCode === undefined ? null : accountCode, name ?? null, accountType ?? null, branchId !== undefined, branchId ?? null, phone !== undefined, phone ?? null, notes !== undefined, notes ?? null, active ?? null, user.id, accountMatch[1]]
+            "UPDATE accounts SET account_code=CASE WHEN $1::boolean THEN $2::varchar ELSE account_code END, name=COALESCE($3,name), account_type=COALESCE($4,account_type), branch_id=CASE WHEN $5::boolean THEN $6::uuid ELSE branch_id END, phone=CASE WHEN $7::boolean THEN $8::varchar ELSE phone END, notes=CASE WHEN $9::boolean THEN $10::text ELSE notes END, is_active=COALESCE($11,is_active), updated_by=$12, updated_at=now() WHERE id=$13 RETURNING id, account_code, name, account_type, branch_id, phone, notes, is_active, created_at",
+            [accountCode !== undefined, accountCode ?? null, name ?? null, accountType ?? null, branchId !== undefined, branchId ?? null, phone !== undefined, phone ?? null, notes !== undefined, notes ?? null, active ?? null, user.id, accountMatch[1]]
           );
           return json({ data: result.rows[0] }, 200, headers);
         } catch (error) {
