@@ -70,7 +70,7 @@ async function loadStatement(reset=false){
  const currency=$("statementCurrency").value,fromRaw=$("statementFrom").value.trim(),toRaw=$("statementTo").value.trim();
  const parseStatementDate=value=>{
   if(!value)return "";
-  const m=value.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})$/);
+  const m=value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if(!m)return null;
   const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]);
   const d=new Date(Date.UTC(year,month-1,day));
