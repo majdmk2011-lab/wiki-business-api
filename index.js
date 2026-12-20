@@ -163,7 +163,13 @@ export default {
 
       return json({ error: "not_found" }, 404, headers);
     } catch (error) {
-      // Keep database details and secrets out of client responses.
+      // Server-side diagnostic only; never return database details or secrets to the browser.
+      console.error("wikiapi2 request failed", {
+        path: url.pathname,
+        method: request.method,
+        error_name: error?.name || "Error",
+        error_message: String(error?.message || "unknown").slice(0, 240)
+      });
       return json({ error: "internal_server_error" }, 500, headers);
     }
   }
