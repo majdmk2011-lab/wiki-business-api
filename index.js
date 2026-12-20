@@ -293,7 +293,7 @@ export default {
         return json({ data: { account_id: accountCurrencyMatch[1], currency_code: currencyCode } }, 201, headers);
       }
 
-      const statementMatch = url.pathname.match(/^\\/accounts\\/([0-9a-f-]{36})\\/statement$/i);
+      const statementMatch = url.pathname.match(/^\/accounts\/([0-9a-f-]{36})\/statement$/i);
       if (request.method === "GET" && statementMatch) {
         const accountId = statementMatch[1];
         const currency = url.searchParams.get("currency")?.trim().toUpperCase() || null;
@@ -303,7 +303,7 @@ export default {
         const offset = Math.max(0, Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0);
         const account = await db().query("SELECT id FROM accounts WHERE id=$1", [accountId]);
         if (!account.rowCount) return json({ error: "account_not_found" }, 404, headers);
-        const validDate = value => value === null || /^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+        const validDate = value => value === null || /^\d{4}-\d{2}-\d{2}$/.test(value);
         if (!validDate(fromDate) || !validDate(toDate) || (fromDate && toDate && fromDate > toDate)) return json({ error: "invalid_date_range" }, 400, headers);
         if (currency) {
           const enabled = await db().query("SELECT 1 FROM account_currencies WHERE account_id=$1 AND currency_code=$2", [accountId, currency]);
