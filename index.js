@@ -154,6 +154,67 @@ export default {
         return json({ data: result.rows }, 200, headers);
       }
 
+      if (request.method === "POST" && url.pathname === "/accounts") {
+        const body = await readBody(request);
+        const name = String(body?.name || "").trim();
+        const accountType = String(body?.account_type || "").trim().toUpperCase();
+        const accountCode = body?.account_code == null || String(body.account_code).trim() === "" ? null : String(body.account_code).trim();
+        const branchId = body?.branch_id || null;
+        const phone = body?.phone == null ? null : String(body.phone).trim() || null;
+        const notes = body?.notes == null ? null : String(body.notes).trim() || null;
+        if (!name || name.length > 200 || !["CUSTOMER", "EXCHANGER", "COMPANY"].includes(accountType) ||
+            (accountCode && accountCode.length > 80) || (phone && phone.length > 80) ||
+            (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
+          return json({ error: "invalid_account_data" }, 400, headers);
+        }
+        try {
+          const result = await db().query(
+            "INSERT INTO accounts (account_code, name, account_type, branch_id, phone, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, account_code, name, account_type, branch_id, phone, notes, is_active, created_at",
+            [accountCode, name, accountType, branchId, phone, notes, user.id]
+          );
+          return json({ data: result.rows[0] }, 201, headers);
+        } catch (error) {
+          if (error?.code === "23505") return json({ error: "account_code_exists" }, 409, headers);
+          if (error?.code === "23503") return json({ error: "invalid_branch" }, 400, headers);
+          throw error;
+        }
+      }
+
+      const accountMatch = url.pathname.match(/^\/accounts\/([0-9a-f-]{36})$/i);
+      if (request.method === "PATCH" && accountMatch) {
+        const body = await readBody(request);
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid_account_data" }, 400, headers);
+        const allowed = ["account_code", "name", "account_type", "branch_id", "phone", "notes", "is_active"];
+        if (Object.keys(body).some(key => !allowed.includes(key))) return json({ error: "unsupported_field" }, 400, headers);
+        const current = await db().query("SELECT id FROM accounts WHERE id = $1", [accountMatch[1]]);
+        if (!current.rowCount) return json({ error: "account_not_found" }, 404, headers);
+        const name = body.name === undefined ? undefined : String(body.name).trim();
+        const accountType = body.account_type === undefined ? undefined : String(body.account_type).trim().toUpperCase();
+        const accountCode = body.account_code === undefined ? undefined : (body.account_code == null || String(body.account_code).trim() === "" ? null : String(body.account_code).trim());
+        const branchId = body.branch_id === undefined ? undefined : (body.branch_id || null);
+        const phone = body.phone === undefined ? undefined : (body.phone == null ? null : String(body.phone).trim() || null);
+        const notes = body.notes === undefined ? undefined : (body.notes == null ? null : String(body.notes).trim() || null);
+        const active = body.is_active === undefined ? undefined : body.is_active;
+        if ((name !== undefined && (!name || name.length > 200)) ||
+            (accountType !== undefined && !["CUSTOMER", "EXCHANGER", "COMPANY"].includes(accountType)) ||
+            (accountCode && accountCode.length > 80) || (phone && phone.length > 80) ||
+            (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId)) ||
+            (active !== undefined && typeof active !== "boolean")) {
+          return json({ error: "invalid_account_data" }, 400, headers);
+        }
+        try {
+          const result = await db().query(
+            "UPDATE accounts SET account_code=COALESCE($1,account_code), name=COALESCE($2,name), account_type=COALESCE($3,account_type), branch_id=CASE WHEN $4::boolean THEN $5::uuid ELSE branch_id END, phone=CASE WHEN $6::boolean THEN $7::varchar ELSE phone END, notes=CASE WHEN $8::boolean THEN $9::text ELSE notes END, is_active=COALESCE($10,is_active), updated_by=$11, updated_at=now() WHERE id=$12 RETURNING id, account_code, name, account_type, branch_id, phone, notes, is_active, created_at",
+            [accountCode === undefined ? null : accountCode, name ?? null, accountType ?? null, branchId !== undefined, branchId ?? null, phone !== undefined, phone ?? null, notes !== undefined, notes ?? null, active ?? null, user.id, accountMatch[1]]
+          );
+          return json({ data: result.rows[0] }, 200, headers);
+        } catch (error) {
+          if (error?.code === "23505") return json({ error: "account_code_exists" }, 409, headers);
+          if (error?.code === "23503") return json({ error: "invalid_branch" }, 400, headers);
+          throw error;
+        }
+      }
+
       if (request.method === "GET" && url.pathname === "/accounts") {
         const result = await db().query(
           "SELECT id, account_code, name, account_type, branch_id, phone, notes, is_active, created_at FROM accounts ORDER BY name"
