@@ -515,7 +515,7 @@ export default {
           const broker = checks.rows.find(x=>x.id===body.broker_id && x.currency_code===toCurrency);
           const senderType = checks.rows.find(x=>x.id===body.sender_id)?.account_type;
           const brokerType = checks.rows.find(x=>x.id===body.broker_id)?.account_type;
-          if(senderType!=="CUSTOMER" || brokerType!=="COMPANY" || !sender || !broker)
+          if(senderType!=="CUSTOMER" || !["CUSTOMER","COMPANY"].includes(brokerType) || !sender || !broker)
             return json({error:"remittance_account_or_currency_unavailable"},400,headers);
           if((fromAmount.split(".")[1]||"").length>sender.minor_units || (toAmount.split(".")[1]||"").length>broker.minor_units)
             return json({error:"invalid_amount_precision"},400,headers);
