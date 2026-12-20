@@ -207,10 +207,10 @@ async function readBody(request) {
 }
 
 
-async function withIdempotency(request,user,handler,headers){
+async function withIdempotency(request,user,handler,headers,payload){
  const key=request.headers.get("idempotency-key")||"";
  if(!/^[A-Za-z0-9._:-]{8,128}$/.test(key))return json({error:"idempotency_key_required",message:"أعد إرسال الطلب بمفتاح فريد لمنع تكرار العملية."},400,headers);
- const raw=await request.clone().text();
+ const raw=JSON.stringify(payload??null);
  const hash=createHash("sha256").update(request.method+"\n"+new URL(request.url).pathname+"\n"+raw).digest("hex");
  const client=await db().connect();
  try{
@@ -487,7 +487,7 @@ export default {
             const entry=await client.query("SELECT public."+fn+"($1::uuid,$2::uuid,$3::uuid,$4::numeric,$5::text,$6::text) AS entry_id",[user.id,partyId,cashboxId,amount,currencyCode,description]);
             const number=await client.query("SELECT entry_number FROM journal_entries WHERE id=$1",[entry.rows[0].entry_id]);
             return {body:{data:{entry_id:entry.rows[0].entry_id,entry_number:number.rows[0]?.entry_number,operation_type:cashOperationMatch[1].toUpperCase()}},status:201};
-          },headers);
+          },headers,body);
           return response;
         } catch (error) {
           if (["P0001","23514","23503","22P02"].includes(error?.code)) return json({error:"operation_rejected",message:String(error?.message||"لم تُقبل العملية. تحقق من الرصيد المتاح والحساب والعملة والمبلغ.").slice(0,240)},400,headers);
@@ -512,7 +512,7 @@ export default {
             const entry=await client.query("SELECT public.record_cash_expense($1::uuid,$2::uuid,$3::text,$4::numeric,$5::text,$6::text) AS entry_id",[user.id,cashboxId,category,amount,currencyCode,description]);
             const number=await client.query("SELECT entry_number FROM journal_entries WHERE id=$1",[entry.rows[0].entry_id]);
             return {body:{data:{entry_id:entry.rows[0].entry_id,entry_number:number.rows[0]?.entry_number}},status:201};
-          },headers);
+          },headers,body);
           return response;
         }catch(error){
           if(["P0001","23514","23503","22P02"].includes(error?.code))return json({error:"expense_rejected",message:String(error?.message||"لم يُقبل المصروف. تحقق من رصيد الصندوق والعملة والمبلغ.").slice(0,240)},400,headers);
@@ -672,7 +672,7 @@ export default {
             const details=await client.query("SELECT je.entry_number,o.details FROM journal_entries je JOIN operations o ON o.journal_entry_id=je.id WHERE je.id=$1",[result.rows[0].entry_id]);
             let metadata={};try{metadata=JSON.parse(details.rows[0]?.details||"{}")}catch{}
             return {body:{data:{entry_id:result.rows[0].entry_id,entry_number:details.rows[0]?.entry_number,profit_usd:metadata.profit_usd??null}},status:201};
-          },headers);
+          },headers,body);
           return response;
         } catch(error) {
           if(["P0001","23514","23503","22P02"].includes(error?.code))
@@ -719,7 +719,7 @@ export default {
           let entry;if(mode==="DIRECT_PARTY"||mode==="CROSS_CURRENCY"){const commission=String(body.commission_amount??"0").trim(),broker=String(body.broker_expense_amount??"0").trim();if(!/^(?:0|[1-9]\d{0,14})(?:\.\d{1,6})?$/.test(commission)||! /^(?:0|[1-9]\d{0,14})(?:\.\d{1,6})?$/.test(broker))return json({error:"invalid_transfer_charges"},400,headers);if(Number(commission)>0){if(!currencyCode(body.commission_currency)||!uuid.test(String(body.commission_payer_id||""))||!["CASHBOX","ON_ACCOUNT"].includes(body.commission_collection_method)||(body.commission_collection_method==="CASHBOX"&&!uuid.test(String(body.commission_cashbox_id||""))))return json({error:"invalid_commission_data"},400,headers);const payerCheck=await db().query("SELECT a.account_type,c.minor_units FROM accounts a JOIN account_currencies ac ON ac.account_id=a.id AND ac.currency_code=$2 JOIN currencies c ON c.code=ac.currency_code AND c.is_active=true WHERE a.id=$1 AND a.is_active=true",[body.commission_payer_id,body.commission_currency]);if(!payerCheck.rowCount||!["CUSTOMER","COMPANY"].includes(payerCheck.rows[0].account_type)||![body.sender_id,body.receiver_id].includes(body.commission_payer_id)||(commission.split(".")[1]||"").length>payerCheck.rows[0].minor_units)return json({error:"invalid_commission_payer_or_currency"},400,headers);if(body.commission_collection_method==="CASHBOX"){const cb=await db().query("SELECT c.minor_units FROM accounts a JOIN account_currencies ac ON ac.account_id=a.id AND ac.currency_code=$2 JOIN currencies c ON c.code=ac.currency_code AND c.is_active=true WHERE a.id=$1 AND a.account_type='CASHBOX' AND a.is_active=true",[body.commission_cashbox_id,body.commission_currency]);if(!cb.rowCount||(commission.split(".")[1]||"").length>cb.rows[0].minor_units)return json({error:"invalid_commission_cashbox"},400,headers);}}if(Number(broker)>0){if(!uuid.test(String(body.broker_account_id||""))||!currencyCode(body.broker_expense_currency||"USD"))return json({error:"invalid_broker_expense_data"},400,headers);const br=await db().query("SELECT a.account_type,c.minor_units FROM accounts a JOIN account_currencies ac ON ac.account_id=a.id AND ac.currency_code=$2 JOIN currencies c ON c.code=ac.currency_code AND c.is_active=true WHERE a.id=$1 AND a.is_active=true",[body.broker_account_id,body.broker_expense_currency||"USD"]);if(!br.rowCount||br.rows[0].account_type!=="COMPANY"||(broker.split(".")[1]||"").length>br.rows[0].minor_units)return json({error:"invalid_broker_account_or_currency"},400,headers);}const wrapperArgs=[user.id,mode,body.sender_id,body.receiver_id,String(body.from_amount),body.from_currency,mode==="CROSS_CURRENCY"?String(body.to_amount):String(body.from_amount),mode==="CROSS_CURRENCY"?body.to_currency:body.from_currency,description,Number(commission)>0?commission:"0",Number(commission)>0?body.commission_currency:null,Number(commission)>0?body.commission_payer_id:null,Number(commission)>0?body.commission_collection_method:null,Number(commission)>0&&body.commission_collection_method==="CASHBOX"?body.commission_cashbox_id:null,Number(broker)>0?body.broker_account_id:null,Number(broker)>0?broker:"0",Number(broker)>0?(body.broker_expense_currency||"USD"):"USD"];entry=await client.query("SELECT public.record_direct_transfer_with_charges("+wrapperArgs.map((_,i)=>"$"+(i+1)).join(",")+") AS entry_id",wrapperArgs);}else{entry=await client.query("SELECT public."+fn+"("+args.map((_,i)=>"$"+(i+1)).join(",")+") AS entry_id",args);}
           const number=await client.query("SELECT entry_number FROM journal_entries WHERE id=$1",[entry.rows[0].entry_id]);
           return {body:{data:{entry_id:entry.rows[0].entry_id,entry_number:number.rows[0]?.entry_number,mode}},status:201};
-          },headers);
+          },headers,body);
           return response;
         }catch(error){
           if(["P0001","23514","23503","22P02"].includes(error?.code))return json({error:"transfer_rejected",message:String(error?.message||"لم يُقبل التحويل. تحقق من الحسابات والعملات والمبالغ ثم حاول مجدداً.").slice(0,240)},400,headers);
