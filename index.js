@@ -372,7 +372,7 @@ export default {
       if (request.method === "GET" && url.pathname === "/reports/financial-summary") {
         if(user.role!=="MANAGER")return json({error:"forbidden"},403,headers);
         const from=url.searchParams.get("from"),to=url.searchParams.get("to");
-        const validDate=v=>!v||/^\\d{4}-\\d{2}-\\d{2}$/.test(v);
+        const validDate=v=>!v||/^\d{4}-\d{2}-\d{2}$/.test(v);
         if(!validDate(from)||!validDate(to)||from&&to&&from>to)return json({error:"invalid_date_range"},400,headers);
         const range=[from||null,to||null];
         const summary=await db().query(
