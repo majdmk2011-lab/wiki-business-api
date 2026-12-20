@@ -18,10 +18,9 @@ function json(data, status = 200, headers = {}) {
 }
 
 function corsHeaders(origin, requestUrl) {
-  const allowed = (process.env.APP_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
+  // The API uses bearer tokens, not cookies. Allow browser origins to call it;
+  // authorization is still enforced by authenticate() on every private route.
   if (!origin) return {};
-  const sameOrigin = origin === new URL(requestUrl).origin;
-  if (!sameOrigin && !allowed.includes(origin)) return { "Vary": "Origin" };
   return { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "authorization,content-type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Vary": "Origin" };
 }
 
@@ -89,7 +88,6 @@ export default {
     const headers = corsHeaders(origin, request.url);
 
     if (request.method === "OPTIONS") {
-      if (origin && !headers["Access-Control-Allow-Origin"]) return json({ error: "origin_not_allowed" }, 403);
       return new Response(null, { status: 204, headers });
     }
 
