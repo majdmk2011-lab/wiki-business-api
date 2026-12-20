@@ -482,6 +482,56 @@ export default {
         return json({data:result.rows},200,headers);
       }
 
+      if (request.method === "POST" && url.pathname === "/operations/remittance") {
+        const body = await readBody(request);
+        const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        const amountPattern = /^(?:0|[1-9]\\d{0,14})(?:\\.\\d{1,6})?$/;
+        const ratePattern = /^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,12})?$/;
+        const validAmount = v => typeof v === "string" && amountPattern.test(v) && Number(v)>0;
+        const validRate = v => typeof v === "string" && ratePattern.test(v) && Number(v)>0;
+        const fromAmount = String(body?.from_amount ?? "").trim();
+        const toAmount = String(body?.to_amount ?? "").trim();
+        const fromCurrency = String(body?.from_currency ?? "");
+        const toCurrency = String(body?.to_currency ?? "");
+        const fromRate = fromCurrency === "USD" ? "1" : String(body?.from_usd_rate ?? "").trim();
+        const toRate = toCurrency === "USD" ? "1" : String(body?.to_usd_rate ?? "").trim();
+        const description = body?.description == null ? null : String(body.description).trim() || null;
+        if (!uuid.test(String(body?.sender_id||"")) || !uuid.test(String(body?.broker_id||"")) ||
+            !validAmount(fromAmount) || !validAmount(toAmount) ||
+            !/^[A-Z]{3,8}$/.test(fromCurrency) || !/^[A-Z]{3,8}$/.test(toCurrency) ||
+            !validRate(fromRate) || !validRate(toRate) || (description && description.length>500)) {
+          return json({error:"invalid_remittance_data"},400,headers);
+        }
+        try {
+          const checks = await db().query(
+            "SELECT a.id,a.account_type,ac.currency_code,c.minor_units FROM accounts a JOIN account_currencies ac ON ac.account_id=a.id JOIN currencies c ON c.code=ac.currency_code AND c.is_active=true WHERE a.id=ANY($1::uuid[]) AND a.is_active=true",
+            [[body.sender_id,body.broker_id]]
+          );
+          const sender = checks.rows.find(x=>x.id===body.sender_id && x.currency_code===fromCurrency);
+          const broker = checks.rows.find(x=>x.id===body.broker_id && x.currency_code===toCurrency);
+          const senderType = checks.rows.find(x=>x.id===body.sender_id)?.account_type;
+          const brokerType = checks.rows.find(x=>x.id===body.broker_id)?.account_type;
+          if(senderType!=="CUSTOMER" || brokerType!=="COMPANY" || !sender || !broker)
+            return json({error:"remittance_account_or_currency_unavailable"},400,headers);
+          if((fromAmount.split(".")[1]||"").length>sender.minor_units || (toAmount.split(".")[1]||"").length>broker.minor_units)
+            return json({error:"invalid_amount_precision"},400,headers);
+          const result=await db().query(
+            "SELECT public.record_broker_remittance($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS entry_id",
+            [user.id,body.sender_id,body.broker_id,fromAmount,fromCurrency,toAmount,toCurrency,fromRate,toRate,description]
+          );
+          const details=await db().query(
+            "SELECT je.entry_number,o.details FROM journal_entries je JOIN operations o ON o.journal_entry_id=je.id WHERE je.id=$1",
+            [result.rows[0].entry_id]
+          );
+          let metadata={};try{metadata=JSON.parse(details.rows[0]?.details||"{}")}catch{}
+          return json({data:{entry_id:result.rows[0].entry_id,entry_number:details.rows[0]?.entry_number,profit_usd:metadata.profit_usd??null}},201,headers);
+        } catch(error) {
+          if(["P0001","23514","23503","22P02"].includes(error?.code))
+            return json({error:"remittance_rejected",message:String(error?.message||"لم تُقبل الحوالة. تحقق من الحسابات والعملات والأسعار.").slice(0,240)},400,headers);
+          throw error;
+        }
+      }
+
       if (request.method === "POST" && url.pathname === "/operations/transfer") {
         const body = await readBody(request);
         const mode = String(body?.mode || "");
