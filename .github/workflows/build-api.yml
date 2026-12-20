@@ -95,7 +95,7 @@ jobs:
       - name: Publish base64 deployment payload
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
           git reset --hard origin/main
           base64 -w0 wikiapi2.zip > wikiapi2.zip.b64
