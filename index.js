@@ -17,10 +17,11 @@ function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", ...headers } });
 }
 
-function corsHeaders(origin) {
+function corsHeaders(origin, requestUrl) {
   const allowed = (process.env.APP_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
   if (!origin) return {};
-  if (!allowed.includes(origin)) return { "Vary": "Origin" };
+  const sameOrigin = origin === new URL(requestUrl).origin;
+  if (!sameOrigin && !allowed.includes(origin)) return { "Vary": "Origin" };
   return { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "authorization,content-type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Vary": "Origin" };
 }
 
@@ -85,7 +86,7 @@ export default {
   async fetch(request) {
     const url = new URL(request.url);
     const origin = request.headers.get("origin");
-    const headers = corsHeaders(origin);
+    const headers = corsHeaders(origin, request.url);
 
     if (request.method === "OPTIONS") {
       if (origin && !headers["Access-Control-Allow-Origin"]) return json({ error: "origin_not_allowed" }, 403);
