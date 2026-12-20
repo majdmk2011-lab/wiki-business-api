@@ -40,6 +40,26 @@ jobs:
         run: |
           curl --fail-with-body --silent --show-error --retry 8 --retry-delay 5 --retry-connrefused \
             https://br-tiny-fire-bizkbzz6-wikiapi2.compute.c-5.ap-southeast-1.aws.neon.tech/health
+      - name: Smoke-test public API routes and authentication guards
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://br-tiny-fire-bizkbzz6-wikiapi2.compute.c-5.ap-southeast-1.aws.neon.tech";
+          const checks = [
+            ["health", "/health", { method: "GET" }, 200],
+            ["login rejects empty credentials", "/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "", password: "" }) }, 400],
+            ["me requires authentication", "/me", { method: "GET" }, 401],
+            ["accounts requires authentication", "/accounts", { method: "GET" }, 401],
+            ["branches requires authentication", "/branches", { method: "GET" }, 401],
+          ];
+          for (const [label, path, options, expected] of checks) {
+            const response = await fetch(base + path, options);
+            const body = await response.text();
+            if (response.status !== expected) {
+              throw new Error(label + ": expected HTTP " + expected + ", got " + response.status + " — " + body);
+            }
+            process.stdout.write("PASS " + label + " (HTTP " + response.status + ")\\n");
+          }
+          NODE
       - name: Publish base64 deployment payload
         run: |
           base64 -w0 wikiapi2.zip > wikiapi2.zip.b64
