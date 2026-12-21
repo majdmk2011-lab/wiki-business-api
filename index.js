@@ -257,6 +257,8 @@ function setupAppNavigation(){
  accountsManagementSection:"الحسابات والعملاء",selfPasswordSection:"تغيير كلمة المرور",userManagementSection:"إدارة المستخدمين"
  };
  nav.replaceChildren();
+ // Delegate navigation clicks so every generated menu item switches the visible section.
+ nav.addEventListener("click",event=>{const button=event.target.closest("button[data-target]");if(!button||!nav.contains(button))return;select(button.dataset.target)});
  const dashboardButton=document.createElement("button");dashboardButton.type="button";dashboardButton.textContent="لوحة التحكم";dashboardButton.dataset.target="dashboard";nav.append(dashboardButton);
  sections.forEach(el=>{
   const heading=el.querySelector(":scope > h2");
