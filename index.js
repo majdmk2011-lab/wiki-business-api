@@ -269,8 +269,8 @@ function setupAppNavigation(){
   const button=document.createElement("button");button.type="button";button.textContent=labels[el.id]||(heading?.textContent?.trim()||"قسم النظام");button.dataset.target=el.id;nav.append(button);
  });
  function select(target){
-  sectionElements.forEach(el=>{el.hidden=el.id!==target||!availableSections.has(el)});
   const dashboard=target==="dashboard";
+  sectionElements.forEach(el=>{el.hidden=!availableSections.has(el)||(!dashboard&&el.id!==target)});
   const grid=content.querySelector(":scope > .grid");if(grid)grid.hidden=!dashboard;
   nav.querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.target===target));
   $("appSidebar")?.classList.remove("open");$("appSidebarBackdrop")?.classList.remove("show");
