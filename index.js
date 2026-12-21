@@ -249,9 +249,11 @@ function setupAppNavigation(){
  // The account list has no stable id in the original markup.
  const accountList=Array.from(content.querySelectorAll(":scope > .section")).find(el=>el.querySelector("#accounts"));
  if(accountList&&!accountList.id)accountList.id="accountsManagementSection";
- const sections=Array.from(content.querySelectorAll(":scope > .section")).filter(el=>el.id!=="accountDetail"&&!el.hidden);
+ const sectionElements=Array.from(content.querySelectorAll(":scope > .section")).filter(el=>el.id!=="accountDetail");
+ sectionElements.forEach((el,index)=>{if(!el.id){const heading=el.querySelector(":scope > h2")?.textContent?.trim();el.id=heading==="الفروع"?"branchesSection":heading==="العملات"?"currenciesSection":"workspaceSection"+(index+1)}});
+ const sections=sectionElements.filter(el=>!el.hidden);
  const labels={
- cashOperationSection:"الإيداع والسحب",expenseSection:"المصروفات",expenseReportSection:"تقرير المصروفات",
+ branchesSection:"الفروع",currenciesSection:"العملات",cashOperationSection:"الإيداع والسحب",expenseSection:"المصروفات",expenseReportSection:"تقرير المصروفات",
  financialReportSection:"التقرير المالي",cashMovementReportSection:"حركة الصناديق",
  reconciliationSection:"مطابقة الصناديق",remittanceSection:"الحوالات",transferSection:"التحويل بين الصناديق",
  accountsManagementSection:"الحسابات والعملاء",selfPasswordSection:"تغيير كلمة المرور",userManagementSection:"إدارة المستخدمين"
