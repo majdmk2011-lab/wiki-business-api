@@ -24,8 +24,8 @@ BEGIN
     AND NOT EXISTS(SELECT 1 FROM public.fiat_inventory_movements m WHERE m.account_id=a.id AND m.currency_code=ac.currency_code AND m.movement_type='OPENING');
   IF v_missing IS NOT NULL THEN RAISE EXCEPTION 'لم تُدخل الأرصدة الافتتاحية لكل العملات المفعلة في الصناديق والمحافظ: %',v_missing; END IF;
   UPDATE public.fiat_inventory_settings SET is_active=true,activated_at=now(),activated_by=p_user_id,activation_reason=btrim(p_reason) WHERE id=true;
-  INSERT INTO public.audit_log(actor_user_id,entity_type,action,reason,after_data)
-  VALUES(p_user_id,'FIAT_INVENTORY','ACTIVATED',btrim(p_reason),jsonb_build_object('activated_at',now()));
+  INSERT INTO public.audit_log(actor_user_id,entity_type,entity_id,action,reason,after_data)
+  VALUES(p_user_id,'FIAT_INVENTORY',p_user_id,'ACTIVATED',btrim(p_reason),jsonb_build_object('activated_at',now()));
 END; $$;
 
 CREATE OR REPLACE FUNCTION public.set_fiat_inventory_opening(
