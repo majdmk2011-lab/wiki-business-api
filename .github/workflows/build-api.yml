@@ -1,5 +1,5 @@
 name: Build Wiki Business API
-# Rebuild and deploy when API, diagnostics, auth readiness, browser access policy, login page headers, Arabic error translation, or currency-position reporting changes.
+# Rebuild and deploy when API, diagnostics, auth readiness, browser access policy, login page headers, Arabic error translation, or currency-position reporting and fiat inventory costing changes.
 
 on:
   workflow_dispatch:
