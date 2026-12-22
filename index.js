@@ -1060,3 +1060,4 @@ export default {
     }
   }
 };
+// Cashbox exchange inventory correction: DB functions are migrated separately.
