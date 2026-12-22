@@ -1071,3 +1071,5 @@ export default {
   }
 };
 // Cashbox exchange inventory correction: DB functions are migrated separately.
+
+// Rebuild trigger: cash-paid remittance UI currency source selection.
