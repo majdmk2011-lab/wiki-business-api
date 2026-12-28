@@ -9,7 +9,13 @@ CREATE TABLE IF NOT EXISTS public.app_user_section_permissions (
   CONSTRAINT app_user_section_permissions_key_check CHECK (section_key IN (
     'branchesSection','currenciesSection','cashOperationSection','expenseSection',
     'reconciliationSection','remittanceSection','transferSection','exchangeSection',
-    'accountsManagementSection','expenseReportSection','financialReportSection','cashMovementReportSection'
+    'accountsManagementSection','addCustomerSection','expenseReportSection','financialReportSection','cashMovementReportSection'
   ))
 );
+ALTER TABLE public.app_user_section_permissions DROP CONSTRAINT IF EXISTS app_user_section_permissions_key_check;
+ALTER TABLE public.app_user_section_permissions ADD CONSTRAINT app_user_section_permissions_key_check CHECK (section_key IN (
+  'branchesSection','currenciesSection','cashOperationSection','expenseSection',
+  'reconciliationSection','remittanceSection','transferSection','exchangeSection',
+  'accountsManagementSection','addCustomerSection','expenseReportSection','financialReportSection','cashMovementReportSection'
+));
 CREATE INDEX IF NOT EXISTS app_user_section_permissions_user_idx ON public.app_user_section_permissions(user_id);
