@@ -948,7 +948,7 @@ export default {
         const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
         const amount=String(body?.amount??"").trim(),currency=String(body?.currency_code||"");
         const carrier=String(body?.carrier_name||"").trim(),description=body?.description==null?null:String(body.description).trim()||null;
-        if(!uuid.test(String(body?.from_cashbox_id||""))||!uuid.test(String(body?.to_cashbox_id||""))||!/^(?:0|[1-9]\\d{0,14})(?:\\.\\d{1,8})?$/.test(amount)||Number(amount)<=0||!["USD","EUR","SYP"].includes(currency)||!carrier||carrier.length>120||(description&&description.length>500))
+        if(!uuid.test(String(body?.from_cashbox_id||""))||!uuid.test(String(body?.to_cashbox_id||""))||!/^(?:0|[1-9]\d{0,14})(?:\.\d{1,8})?$/.test(amount)||Number(amount)<=0||!["USD","EUR","SYP"].includes(currency)||!carrier||carrier.length>120||(description&&description.length>500))
           return json({error:"invalid_cash_transfer_data",message:"تحقق من الصندوقين والعملة والمبلغ واسم الناقل."},400,headers);
         try{
           return await withIdempotency(request,user,async client=>{
@@ -961,11 +961,11 @@ export default {
           throw error;
         }
       }
-      const cashReceiveMatch=url.pathname.match(/^\\/cash-transfers\\/([0-9a-f-]{36})\\/receive$/i);
+      const cashReceiveMatch=url.pathname.match(/^\/cash-transfers\/([0-9a-f-]{36})\/receive$/i);
       if(request.method==="POST"&&cashReceiveMatch){
         if(!await hasSectionAccess(user,"transferSection"))return json({error:"forbidden"},403,headers);
         const body=await readBody(request),amount=String(body?.received_amount??"").trim(),note=body?.note==null?null:String(body.note).trim()||null;
-        if(!/^(?:0|[1-9]\\d{0,14})(?:\\.\\d{1,8})?$/.test(amount)||Number(amount)<=0||(note&&note.length>300))
+        if(!/^(?:0|[1-9]\d{0,14})(?:\.\d{1,8})?$/.test(amount)||Number(amount)<=0||(note&&note.length>300))
           return json({error:"invalid_cash_receipt_data",message:"أدخل المبلغ الذي وصل فعلياً بشكل صحيح."},400,headers);
         try{
           return await withIdempotency(request,user,async client=>{
