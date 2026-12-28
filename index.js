@@ -6,6 +6,7 @@ const { Pool } = pg;
 let pool;
 const attempts = new Map();
 const encoder = new TextEncoder(); // Wiki Business API
+const SECTION_PERMISSION_KEYS = ["branchesSection","currenciesSection","cashOperationSection","expenseSection","reconciliationSection","remittanceSection","transferSection","exchangeSection","accountsManagementSection"];
 // Account create/update routes enabled for controlled development testing. browser access verification build
 
 function db() {
@@ -22,7 +23,7 @@ function corsHeaders(origin, requestUrl) {
   // The API uses bearer tokens, not cookies. Allow browser origins to call it;
   // authorization is still enforced by authenticate() on every private route.
   if (!origin) return {};
-  return { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "authorization,content-type", "Access-Control-Allow-Methods": "GET,POST,PATCH,OPTIONS", "Vary": "Origin" };
+  return { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "authorization,content-type", "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,OPTIONS", "Vary": "Origin" };
 }
 
 function b64url(input) {
@@ -106,24 +107,47 @@ function ensureUserManagementUI(){
 async function loadUsers(){
  if(currentUser?.role!=="MANAGER"||!$("userList"))return;
  const target=$("userList");target.replaceChildren();
+ const options=[
+  ["branchesSection","الفروع"],["currenciesSection","العملات"],
+  ["cashOperationSection","الإيداع والسحب"],["expenseSection","المصروفات"],
+  ["reconciliationSection","مطابقة الصناديق"],["remittanceSection","الحوالات"],
+  ["transferSection","التحويل بين الصناديق"],["exchangeSection","عمليات الصرافة"],
+  ["accountsManagementSection","الحسابات والعملاء"]
+ ];
  try{
   const result=await api("/users");
   result.data.forEach(u=>{
    const row=document.createElement("div");row.className="item";row.style.gap="10px";row.style.flexWrap="wrap";
-   const label=document.createElement("span");label.textContent=u.display_name+" · "+u.username+" · "+(u.role==="MANAGER"?"مدير":"موظف")+" · "+(u.is_active?"نشط":"موقوف");
+   const wrap=document.createElement("div");wrap.style.cssText="display:grid;gap:8px;flex:1;min-width:220px";
+   const label=document.createElement("strong");label.textContent=u.display_name+" · "+u.username+" · "+(u.role==="MANAGER"?"مدير":"موظف")+" · "+(u.is_active?"نشط":"موقوف");
+   wrap.append(label);
    const actions=document.createElement("div");actions.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
    const toggle=document.createElement("button");toggle.type="button";toggle.className="logout";toggle.textContent=u.is_active?"إيقاف":"تفعيل";toggle.disabled=u.id===currentUser.id;
    toggle.onclick=async()=>{try{await api("/users/"+u.id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({is_active:!u.is_active})});await loadUsers()}catch(e){alert(e.message)}};
    const reset=document.createElement("button");reset.type="button";reset.className="logout";reset.textContent="إعادة تعيين كلمة المرور";
    reset.onclick=async()=>{const pw=prompt("أدخل كلمة المرور الجديدة (10 أحرف على الأقل) للمستخدم "+u.username);if(pw===null)return;if(pw.length<10){alert("كلمة المرور يجب ألا تقل عن 10 أحرف.");return}try{await api("/users/"+u.id+"/password",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({new_password:pw})});alert("تم تحديث كلمة المرور.")}catch(e){alert(e.message)}};
-   actions.append(toggle,reset);row.append(label,actions);target.append(row);
+   actions.append(toggle,reset);
+   if(u.role==="EMPLOYEE"){
+    const details=document.createElement("details");details.style.cssText="width:100%;padding:10px;border:1px solid var(--line);border-radius:10px";
+    const summary=document.createElement("summary");summary.textContent="تعديل صلاحيات الأقسام";summary.style.cursor="pointer";details.append(summary);
+    const checks=document.createElement("div");checks.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0";
+    const selected=new Set(u.section_permissions||[]);
+    for(const [key,title] of options){const lab=document.createElement("label");lab.style.cssText="display:flex;align-items:center;gap:8px;font-size:13px";const cb=document.createElement("input");cb.type="checkbox";cb.value=key;cb.checked=selected.has(key);lab.append(cb,document.createTextNode(title));checks.append(lab)}
+    const save=document.createElement("button");save.type="button";save.className="primary";save.style.width="auto";save.style.padding="9px 14px";save.textContent="حفظ الصلاحيات";
+    const status=document.createElement("span");status.className="muted";status.style.marginRight="10px";
+    save.onclick=async()=>{save.disabled=true;status.textContent="جارٍ الحفظ...";try{const permissions=Array.from(checks.querySelectorAll("input[type=checkbox]:checked")).map(x=>x.value);await api("/users/"+u.id+"/permissions",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({section_permissions:permissions})});u.section_permissions=permissions;status.textContent="تم حفظ الصلاحيات.";status.style.color="#65d2a7"}catch(e){status.textContent=e.message;status.style.color="#ffaaaa"}finally{save.disabled=false}};
+    details.append(checks,save,status);wrap.append(details);
+   }else{
+    const note=document.createElement("span");note.className="muted";note.textContent="المدير يمتلك جميع الأقسام تلقائياً.";wrap.append(note);
+   }
+   row.append(wrap,actions);target.append(row);
   });
   if(!result.data.length)target.textContent="لا يوجد مستخدمون.";
  }catch(e){target.textContent=e.message}
 }
 
 function refreshOperationCurrencies(){const party=accountRows.find(x=>x.id===$("cashParty").value);const cash=cashboxRows.find(x=>x.id===$("cashbox").value);const allowed=new Set((party?.currencies||[]).filter(code=>(cash?.currencies||[]).includes(code)));const select=$("cashCurrency");const prior=select.value;select.replaceChildren();currencyRows.filter(x=>x.is_active&&allowed.has(x.code)).forEach(x=>{const o=document.createElement("option");o.value=x.code;o.textContent=x.code+" · "+(x.name_ar||x.code);select.append(o)});if([...select.options].some(o=>o.value===prior))select.value=prior;if(!select.options.length){const o=document.createElement("option");o.value="";o.textContent="لا توجد عملة مشتركة مضافة";select.append(o)}}
-async function load(){const [me,b,c,a,k,ra,ex]=await Promise.all([api("/me"),api("/branches"),api("/currencies"),api("/accounts"),api("/cashboxes"),api("/reconciliation-accounts"),api("/exchange/accounts")]);currentUser=me.user;ensureUserManagementUI();$("expenseReportSection").hidden=me.user.role!=="MANAGER";$("cashMovementReportSection").hidden=me.user.role!=="MANAGER";$("currencyPositionSection").hidden=me.user.role!=="MANAGER";$("fiatInventorySection").hidden=me.user.role!=="MANAGER";setupAppNavigation();$("welcome").textContent="أهلاً، "+me.user.display_name;$("bc").textContent=b.data.length;$("cc").textContent=c.data.length;$("ac").textContent=a.data.length;pills("branches",b.data,"name_ar");pills("currencies",c.data,"code");branchRows=b.data;currencyRows=c.data;accountRows=a.data;exchangeAccountRows=ex.data;refreshExchangeForm();loadExchangeReport();if(me.user.role==="MANAGER")loadFiatInventory();const reportBranch=$("cashReportBranch");reportBranch.replaceChildren();const allBranches=document.createElement("option");allBranches.value="";allBranches.textContent="كل الفروع";reportBranch.append(allBranches);b.data.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=x.name_ar||x.code;reportBranch.append(o)});const reportCurrency=$("cashReportCurrency");reportCurrency.replaceChildren();const allCurrencies=document.createElement("option");allCurrencies.value="";allCurrencies.textContent="كل العملات";reportCurrency.append(allCurrencies);c.data.forEach(x=>{const o=document.createElement("option");o.value=x.code;o.textContent=x.code;reportCurrency.append(o)});cashboxRows=k.data;reconciliationAccountRows=ra.data;refreshTransferForm();refreshRemittanceForm();const reconciliationSelect=$("reconciliationAccount");reconciliationSelect.replaceChildren();reconciliationAccountRows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=(x.branch_name?x.branch_name+" · ":"")+x.name+(x.account_type==="WALLET"?" · محفظة":" · صندوق");reconciliationSelect.append(o)});const partySelect=$("cashParty");partySelect.replaceChildren();accountRows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=x.name+" · "+({CUSTOMER:"عميل",COMPANY:"شركة"}[x.account_type]||x.account_type);partySelect.append(o)});const cashSelect=$("cashbox");cashSelect.replaceChildren();cashboxRows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=(x.branch_name||x.name)+" · "+x.name;cashSelect.append(o)});refreshOperationCurrencies();const expenseCash=$("expenseCashbox");expenseCash.replaceChildren();cashboxRows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=(x.branch_name||x.name)+" · "+x.name;expenseCash.append(o)});refreshExpenseCurrencies();const bs=$("accBranch");bs.replaceChildren();const none=document.createElement("option");none.value="";none.textContent="بدون فرع";bs.append(none);b.data.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=x.name_ar||x.code;bs.append(o)});const root=$("accounts");root.replaceChildren();a.data.forEach(x=>{const row=document.createElement("div");row.className="item";const n=document.createElement("button"),t=document.createElement("span"),edit=document.createElement("button");n.textContent=(x.account_code?x.account_code+" · ":"")+x.name;n.type="button";n.className="account-name";n.style.cssText="border:0;background:transparent;color:var(--gold);font:inherit;font-weight:bold;text-align:right;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:4px";n.onclick=()=>openAccountDetail(x.id);t.className="muted";t.textContent=({CUSTOMER:"عميل",COMPANY:"شركة"}[x.account_type]||x.account_type)+(x.is_active?"":" · موقوف");const detail=document.createElement("button");detail.textContent="فتح البطاقة";detail.className="logout";detail.type="button";detail.onclick=()=>openAccountDetail(x.id);edit.textContent="تعديل";edit.className="logout";edit.type="button";edit.onclick=async()=>{const name=prompt("اسم الحساب",x.name);if(name===null)return;const code=prompt("رقم الحساب (اتركه فارغاً لإزالته)",x.account_code||"");if(code===null)return;try{await api("/accounts/"+x.id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({name,account_code:code})});await load()}catch(e){alert(e.message)}};row.append(n,t,detail,edit);root.append(row)});if(!a.data.length)root.textContent="لا توجد حسابات مسجلة حالياً.";await refreshReconciliationBalances();await loadReconciliationHistory();if(currentUser?.role==="MANAGER"){$("expenseReportSection").hidden=false;$("cashMovementReportSection").hidden=false;$("financialReportSection").hidden=false;await loadExpenseReport();await loadCashMovementReport();await loadFinancialReport();await loadCurrencyPositionReport();await loadUsers()}}
+async function load(){const [me,b,c,a,k,ra,ex]=await Promise.all([api("/me"),api("/branches"),api("/currencies"),api("/accounts"),api("/cashboxes"),api("/reconciliation-accounts"),api("/exchange/accounts")]);currentUser=me.user;currentUser.sectionPermissions=new Set(me.section_permissions||[]);ensureUserManagementUI();$("expenseReportSection").hidden=me.user.role!=="MANAGER";$("cashMovementReportSection").hidden=me.user.role!=="MANAGER";$("currencyPositionSection").hidden=me.user.role!=="MANAGER";$("fiatInventorySection").hidden=me.user.role!=="MANAGER";setupAppNavigation();$("welcome").textContent="أهلاً، "+me.user.display_name;$("bc").textContent=b.data.length;$("cc").textContent=c.data.length;$("ac").textContent=a.data.length;pills("branches",b.data,"name_ar");pills("currencies",c.data,"code");branchRows=b.data;currencyRows=c.data;accountRows=a.data;exchangeAccountRows=ex.data;refreshExchangeForm();loadExchangeReport();if(me.user.role==="MANAGER")loadFiatInventory();const reportBranch=$("cashReportBranch");reportBranch.replaceChildren();const allBranches=document.createElement("option");allBranches.value="";allBranches.textContent="كل الفروع";reportBranch.append(allBranches);b.data.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=x.name_ar||x.code;reportBranch.append(o)});const reportCurrency=$("cashReportCurrency");reportCurrency.replaceChildren();const allCurrencies=document.createElement("option");allCurrencies.value="";allCurrencies.textContent="كل العملات";reportCurrency.append(allCurrencies);c.data.forEach(x=>{const o=document.createElement("option");o.value=x.code;o.textContent=x.code;reportCurrency.append(o)});cashboxRows=k.data;reconciliationAccountRows=ra.data;refreshTransferForm();refreshRemittanceForm();const reconciliationSelect=$("reconciliationAccount");reconciliationSelect.replaceChildren();reconciliationAccountRows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=(x.branch_name?x.branch_name+" · ":"")+x.name+(x.account_type==="WALLET"?" · محفظة":" · صندوق");reconciliationSelect.append(o)});const partySelect=$("cashParty");partySelect.replaceChildren();accountRows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=x.name+" · "+({CUSTOMER:"عميل",COMPANY:"شركة"}[x.account_type]||x.account_type);partySelect.append(o)});const cashSelect=$("cashbox");cashSelect.replaceChildren();cashboxRows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=(x.branch_name||x.name)+" · "+x.name;cashSelect.append(o)});refreshOperationCurrencies();const expenseCash=$("expenseCashbox");expenseCash.replaceChildren();cashboxRows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=(x.branch_name||x.name)+" · "+x.name;expenseCash.append(o)});refreshExpenseCurrencies();const bs=$("accBranch");bs.replaceChildren();const none=document.createElement("option");none.value="";none.textContent="بدون فرع";bs.append(none);b.data.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=x.name_ar||x.code;bs.append(o)});const root=$("accounts");root.replaceChildren();a.data.forEach(x=>{const row=document.createElement("div");row.className="item";const n=document.createElement("button"),t=document.createElement("span"),edit=document.createElement("button");n.textContent=(x.account_code?x.account_code+" · ":"")+x.name;n.type="button";n.className="account-name";n.style.cssText="border:0;background:transparent;color:var(--gold);font:inherit;font-weight:bold;text-align:right;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:4px";n.onclick=()=>openAccountDetail(x.id);t.className="muted";t.textContent=({CUSTOMER:"عميل",COMPANY:"شركة"}[x.account_type]||x.account_type)+(x.is_active?"":" · موقوف");const detail=document.createElement("button");detail.textContent="فتح البطاقة";detail.className="logout";detail.type="button";detail.onclick=()=>openAccountDetail(x.id);edit.textContent="تعديل";edit.className="logout";edit.type="button";edit.onclick=async()=>{const name=prompt("اسم الحساب",x.name);if(name===null)return;const code=prompt("رقم الحساب (اتركه فارغاً لإزالته)",x.account_code||"");if(code===null)return;try{await api("/accounts/"+x.id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({name,account_code:code})});await load()}catch(e){alert(e.message)}};row.append(n,t,detail,edit);root.append(row)});if(!a.data.length)root.textContent="لا توجد حسابات مسجلة حالياً.";if(currentUser?.role==="MANAGER"||currentUser?.sectionPermissions?.has("reconciliationSection")){await refreshReconciliationBalances();await loadReconciliationHistory()}if(currentUser?.role==="MANAGER"){$("expenseReportSection").hidden=false;$("cashMovementReportSection").hidden=false;$("financialReportSection").hidden=false;await loadExpenseReport();await loadCashMovementReport();await loadFinancialReport();await loadCurrencyPositionReport();await loadUsers()}}
 
 $("accountForm").addEventListener("submit",async e=>{e.preventDefault();$("accSubmit").disabled=true;$("accError").textContent="";try{await api("/accounts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:$("accName").value.trim(),account_type:$("accType").value,account_code:$("accCode").value.trim()||null,branch_id:$("accBranch").value||null,phone:$("accPhone").value.trim()||null,notes:$("accNotes").value.trim()||null})});$("accountForm").reset();await load();$("accError").textContent="تم حفظ الحساب التجريبي.";$("accError").style.color="#65d2a7"}catch(err){$("accError").textContent=err.message;$("accError").style.color="#ffaaaa"}finally{$("accSubmit").disabled=false}});function refreshRemittanceForm(){const fillAccounts=(id,rows)=>{const el=$(id),prior=el.value;el.replaceChildren();rows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=x.name+" · "+({CUSTOMER:"عميل",COMPANY:"شركة"}[x.account_type]||x.account_type);el.append(o)});if([...el.options].some(o=>o.value===prior))el.value=prior};fillAccounts("remitSender",accountRows.filter(x=>x.account_type==="CUSTOMER"&&x.is_active));fillAccounts("remitBroker",accountRows.filter(x=>x.is_active));const fillCurrencies=(id,accountId)=>{const account=accountRows.find(x=>x.id===accountId),allowed=new Set(account?.currencies||[]),el=$(id),prior=el.value;el.replaceChildren();currencyRows.filter(x=>x.is_active&&allowed.has(x.code)).forEach(x=>{const o=document.createElement("option");o.value=x.code;o.textContent=x.code+" · "+(x.name_ar||x.code);el.append(o)});if([...el.options].some(o=>o.value===prior))el.value=prior;else if([...el.options].some(o=>o.value==="USD"))el.value="USD";if(!el.options.length){const o=document.createElement("option");o.value="";o.textContent="لا توجد عملة مضافة لهذا الحساب";el.append(o)}};const cash=$("remitCashbox"),cashPrior=cash.value;cash.replaceChildren();cashboxRows.forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=(x.branch_name||"")+" · "+x.name;cash.append(o)});if([...cash.options].some(o=>o.value===cashPrior))cash.value=cashPrior;const fromAccountId=$("remitPaymentMethod").value==="CASH"?cash.value:$("remitSender").value;fillCurrencies("remitFromCurrency",fromAccountId);fillCurrencies("remitToCurrency",$("remitBroker").value);refreshRemittanceRates();updateRemittancePreview()}
 function refreshRemittanceRates(){for(const [currencyId,wrapId,rateId] of [["remitFromCurrency","remitFromRateWrap","remitFromRate"],["remitToCurrency","remitToRateWrap","remitToRate"]]){const usd=$(currencyId).value==="USD";$(wrapId).style.display=usd?"none":"block";if(usd)$(rateId).value="1"}updateRemittancePreview()}
@@ -265,7 +289,8 @@ function setupAppNavigation(){
  if(accountList&&!accountList.id)accountList.id="accountsManagementSection";
  const sectionElements=Array.from(content.querySelectorAll(":scope > .section")).filter(el=>el.id!=="accountDetail");
  sectionElements.forEach((el,index)=>{if(!el.id){const heading=el.querySelector(":scope > h2")?.textContent?.trim();el.id=heading==="الفروع"?"branchesSection":heading==="العملات"?"currenciesSection":"workspaceSection"+(index+1)}});
- const sections=sectionElements.filter(el=>!el.hidden);
+ const sectionPermissionMap={branchesSection:"branchesSection",currenciesSection:"currenciesSection",cashOperationSection:"cashOperationSection",expenseSection:"expenseSection",reconciliationSection:"reconciliationSection",remittanceSection:"remittanceSection",transferSection:"transferSection",exchangeSection:"exchangeSection",accountsManagementSection:"accountsManagementSection"};
+ const sections=sectionElements.filter(el=>!el.hidden&&(currentUser?.role==="MANAGER"||!sectionPermissionMap[el.id]||currentUser?.sectionPermissions?.has(sectionPermissionMap[el.id])));
  const availableSections=new Set(sections);
  const labels={
  branchesSection:"الفروع",currenciesSection:"العملات",cashOperationSection:"الإيداع والسحب",expenseSection:"المصروفات",expenseReportSection:"تقرير المصروفات",
@@ -337,6 +362,13 @@ async function authenticate(request) {
   return user;
 }
 
+async function hasSectionAccess(user, sectionKey) {
+  if (user?.role === "MANAGER") return true;
+  if (!SECTION_PERMISSION_KEYS.includes(sectionKey)) return false;
+  const result = await db().query("SELECT is_enabled FROM app_user_section_permissions WHERE user_id=$1 AND section_key=$2",[user.id,sectionKey]);
+  return result.rows[0]?.is_enabled === true;
+}
+
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -394,7 +426,8 @@ export default {
       if (request.method === "GET" && url.pathname === "/me") {
         const user = await authenticate(request);
         if (!user) return json({ error: "unauthorized" }, 401, headers);
-        return json({ user }, 200, headers);
+        const permissions = user.role === "MANAGER" ? SECTION_PERMISSION_KEYS : (await db().query("SELECT section_key FROM app_user_section_permissions WHERE user_id=$1 AND is_enabled=true ORDER BY section_key",[user.id])).rows.map(x=>x.section_key);
+        return json({ user, section_permissions: permissions }, 200, headers);
       }
 
       const user = await authenticate(request);
@@ -404,7 +437,9 @@ export default {
       if (request.method === "GET" && url.pathname === "/users") {
         if(user.role!=="MANAGER")return json({error:"forbidden"},403,headers);
         const result=await db().query("SELECT id,username,display_name,role,is_active,created_at,updated_at FROM app_users ORDER BY created_at,username");
-        return json({data:result.rows},200,headers);
+        const permissionRows=await db().query("SELECT user_id,section_key FROM app_user_section_permissions WHERE is_enabled=true ORDER BY section_key");
+        const byUser=new Map();for(const p of permissionRows.rows){if(!byUser.has(p.user_id))byUser.set(p.user_id,[]);byUser.get(p.user_id).push(p.section_key)}
+        return json({data:result.rows.map(u=>({...u,section_permissions:u.role==="MANAGER"?SECTION_PERMISSION_KEYS:(byUser.get(u.id)||[])}))},200,headers);
       }
 
       if (request.method === "POST" && url.pathname === "/users") {
@@ -464,6 +499,26 @@ export default {
         }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
       }
 
+      const userPermissionsMatch=url.pathname.match(/^\/users\/([0-9a-f-]{36})\/permissions$/i);
+      if(request.method==="PUT"&&userPermissionsMatch){
+        if(user.role!=="MANAGER")return json({error:"forbidden"},403,headers);
+        const targetId=userPermissionsMatch[1],body=await readBody(request),permissions=body?.section_permissions;
+        if(!Array.isArray(permissions)||permissions.length>SECTION_PERMISSION_KEYS.length||permissions.some(x=>typeof x!=="string"||!SECTION_PERMISSION_KEYS.includes(x))||new Set(permissions).size!==permissions.length)return json({error:"invalid_section_permissions",message:"قائمة الصلاحيات غير صحيحة."},400,headers);
+        const client=await db().connect();
+        try{
+          await client.query("BEGIN");
+          const target=await client.query("SELECT id,username,role FROM app_users WHERE id=$1 FOR UPDATE",[targetId]);
+          if(!target.rowCount){await client.query("ROLLBACK");return json({error:"user_not_found"},404,headers)}
+          if(target.rows[0].role!=="EMPLOYEE"){await client.query("ROLLBACK");return json({error:"employee_only",message:"يمكن تعديل صلاحيات الأقسام للموظف فقط؛ المدير يمتلك جميع الصلاحيات."},400,headers)}
+          const before=await client.query("SELECT section_key FROM app_user_section_permissions WHERE user_id=$1 AND is_enabled=true ORDER BY section_key",[targetId]);
+          await client.query("DELETE FROM app_user_section_permissions WHERE user_id=$1",[targetId]);
+          for(const key of permissions)await client.query("INSERT INTO app_user_section_permissions(user_id,section_key,is_enabled,updated_by,updated_at) VALUES($1,$2,true,$3,now())",[targetId,key,user.id]);
+          await client.query("INSERT INTO audit_log(actor_user_id,entity_type,entity_id,action,before_data,after_data) VALUES($1,'APP_USER',$2,'SECTION_PERMISSIONS_UPDATED',$3::jsonb,$4::jsonb)",[user.id,targetId,JSON.stringify({section_permissions:before.rows.map(x=>x.section_key)}),JSON.stringify({section_permissions:permissions})]);
+          await client.query("COMMIT");
+          return json({data:{user_id:targetId,section_permissions:permissions}},200,headers);
+        }catch(error){try{await client.query("ROLLBACK")}catch{}throw error}finally{client.release()}
+      }
+
       if(request.method==="POST"&&url.pathname==="/me/password"){
         const body=await readBody(request),currentPassword=String(body?.current_password||""),newPassword=String(body?.new_password||"");
         if(!currentPassword||newPassword.length<10||newPassword.length>200)return json({error:"invalid_password",message:"كلمة المرور الجديدة يجب ألا تقل عن 10 أحرف."},400,headers);
@@ -502,6 +557,7 @@ export default {
       }
 
       if (request.method === "GET" && url.pathname === "/cash-reconciliations/balances") {
+        if(!await hasSectionAccess(user,"reconciliationSection"))return json({error:"forbidden"},403,headers);
         const accountId = url.searchParams.get("account_id") || "";
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) return json({error:"invalid_account"},400,headers);
         const result = await db().query(
@@ -521,11 +577,13 @@ export default {
       }
 
       if (request.method === "GET" && url.pathname === "/cash-reconciliations") {
+        if(!await hasSectionAccess(user,"reconciliationSection"))return json({error:"forbidden"},403,headers);
         const result = await db().query("SELECT cr.reconciliation_id,cr.account_id,a.name AS account_name,a.account_type,cr.currency_code,cr.system_balance::text,cr.actual_balance::text,cr.difference_amount::text,cr.notes,cr.counted_at,u.display_name AS created_by_name FROM cash_reconciliations cr JOIN accounts a ON a.id=cr.account_id JOIN app_users u ON u.id=cr.created_by ORDER BY cr.counted_at DESC,cr.currency_code LIMIT 100");
         return json({data:result.rows},200,headers);
       }
 
       if (request.method === "POST" && url.pathname === "/cash-reconciliations") {
+        if(!await hasSectionAccess(user,"reconciliationSection"))return json({error:"forbidden"},403,headers);
         const body = await readBody(request), accountId=String(body?.account_id||""), balances=body?.balances;
         const notes=body?.notes==null?null:String(body.notes).trim()||null;
         const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -554,6 +612,7 @@ export default {
       }
 
       if (request.method === "POST" && url.pathname === "/operations/exchange") {
+        if(!await hasSectionAccess(user,"exchangeSection"))return json({error:"forbidden"},403,headers);
         const body=await readBody(request),accountId=String(body?.account_id||""),receivedCurrency=String(body?.received_currency||"").trim().toUpperCase(),paidCurrency=String(body?.paid_currency||"").trim().toUpperCase(),receivedAmount=String(body?.received_amount??"").trim(),paidAmount=String(body?.paid_amount??"").trim(),description=body?.description==null?null:String(body.description).trim()||null;
         const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,amountPattern=/^(?:0|[1-9]\d{0,14})(?:\.\d{1,8})?$/;
         if(!uuid.test(accountId)||!/^[A-Z]{3,8}$/.test(receivedCurrency)||!/^[A-Z]{3,8}$/.test(paidCurrency)||receivedCurrency===paidCurrency||!amountPattern.test(receivedAmount)||!amountPattern.test(paidAmount)||!(Number(receivedAmount)>0)||!(Number(paidAmount)>0)||(description&&description.length>500))return json({error:"invalid_exchange_data",message:"تحقق من الحساب والعملتين والمبلغين؛ يجب أن تكون العملتان مختلفتين والمبلغان أكبر من الصفر."},400,headers);
@@ -566,6 +625,7 @@ export default {
 
       const cashOperationMatch = url.pathname.match(/^\/operations\/cash-(deposit|withdrawal)$/);
       if (request.method === "POST" && cashOperationMatch) {
+        if(!await hasSectionAccess(user,"cashOperationSection"))return json({error:"forbidden"},403,headers);
         const body = await readBody(request);
         const partyId = String(body?.party_account_id || "");
         const cashboxId = String(body?.cashbox_id || "");
@@ -599,6 +659,7 @@ export default {
       }
 
       if (request.method === "POST" && url.pathname === "/operations/expense") {
+        if(!await hasSectionAccess(user,"expenseSection"))return json({error:"forbidden"},403,headers);
         const body = await readBody(request);
         const cashboxId=String(body?.cashbox_id||"");
         const category=String(body?.category||"").toUpperCase();
@@ -692,6 +753,7 @@ export default {
       }
 
       if (request.method === "GET" && url.pathname === "/exchange/report") {
+        if(!await hasSectionAccess(user,"exchangeSection"))return json({error:"forbidden"},403,headers);
         const from=url.searchParams.get("from"),to=url.searchParams.get("to"),accountId=url.searchParams.get("account_id"),uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
         if((from&&!/^\d{4}-\d{2}-\d{2}$/.test(from))||(to&&!/^\d{4}-\d{2}-\d{2}$/.test(to))||(from&&to&&from>to)||(accountId&&!uuid.test(accountId)))return json({error:"invalid_exchange_report_filter"},400,headers);
         const filters=[from||null,to||null,accountId||null];
@@ -816,6 +878,7 @@ export default {
       }
 
       if (request.method === "POST" && url.pathname === "/operations/remittance") {
+        if(!await hasSectionAccess(user,"remittanceSection"))return json({error:"forbidden"},403,headers);
         const body = await readBody(request);
         const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
         const amountPattern = /^(?:0|[1-9]\d{0,14})(?:\.\d{1,6})?$/;
@@ -874,6 +937,7 @@ export default {
       }
 
       if (request.method === "POST" && url.pathname === "/operations/transfer") {
+        if(!await hasSectionAccess(user,"transferSection"))return json({error:"forbidden"},403,headers);
         const body = await readBody(request);
         const mode = String(body?.mode || "");
         const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -920,6 +984,7 @@ export default {
       }
 
       if (request.method === "POST" && url.pathname === "/accounts") {
+        if(!await hasSectionAccess(user,"accountsManagementSection"))return json({error:"forbidden"},403,headers);
         const body = await readBody(request);
         const name = String(body?.name || "").trim();
         const accountType = String(body?.account_type || "").trim().toUpperCase();
@@ -947,6 +1012,7 @@ export default {
 
       const accountMatch = url.pathname.match(/^\/accounts\/([0-9a-f-]{36})$/i);
       if (request.method === "PATCH" && accountMatch) {
+        if(!await hasSectionAccess(user,"accountsManagementSection"))return json({error:"forbidden"},403,headers);
         const body = await readBody(request);
         if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid_account_data" }, 400, headers);
         const allowed = ["account_code", "name", "account_type", "branch_id", "phone", "notes", "is_active"];
@@ -982,6 +1048,7 @@ export default {
 
       const accountCurrencyMatch = url.pathname.match(/^\/accounts\/([0-9a-f-]{36})\/currencies$/i);
       if (request.method === "POST" && accountCurrencyMatch) {
+        if(!await hasSectionAccess(user,"accountsManagementSection"))return json({error:"forbidden"},403,headers);
         const body = await readBody(request);
         const currencyCode = String(body?.currency_code || "").trim().toUpperCase();
         if (!/^[A-Z]{3,8}$/.test(currencyCode)) return json({ error: "invalid_currency" }, 400, headers);
@@ -995,6 +1062,7 @@ export default {
 
       const statementMatch = url.pathname.match(/^\/accounts\/([0-9a-f-]{36})\/statement$/i);
       if (request.method === "GET" && statementMatch) {
+        if(!await hasSectionAccess(user,"accountsManagementSection"))return json({error:"forbidden"},403,headers);
         const accountId = statementMatch[1];
         const currency = url.searchParams.get("currency")?.trim().toUpperCase() || null;
         const fromDate = url.searchParams.get("from") || null;
@@ -1033,6 +1101,7 @@ export default {
 
       const accountDetailMatch = url.pathname.match(/^\/accounts\/([0-9a-f-]{36})$/i);
       if (request.method === "GET" && accountDetailMatch) {
+        if(!await hasSectionAccess(user,"accountsManagementSection"))return json({error:"forbidden"},403,headers);
         const accountResult = await db().query(
           "SELECT a.id, a.account_code, a.name, a.account_type, a.branch_id, b.name_ar AS branch_name, a.phone, a.notes, a.is_active, a.created_at, a.updated_at FROM accounts a LEFT JOIN branches b ON b.id = a.branch_id WHERE a.id = $1 LIMIT 1",
           [accountDetailMatch[1]]
